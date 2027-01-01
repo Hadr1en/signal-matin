@@ -274,6 +274,10 @@ derniers jours calendaires, aujourd'hui inclus. Les paramètres
 `curation.enabled: true` sélectionne localement jusqu'à six sujets IA et tech
 datés des dernières 24 heures. Le tri utilise les titres et résumés des flux,
 limite les répétitions et retient jusqu'à deux sujets par média.
+\`curation.offline_articles: true\` ne retient que les articles dont un flux
+fournit le corps, via le champ \`full_text_field\` configuré pour chaque source.
+Le texte est intégré à l'EPUB et au PDF A4 pour la lecture hors ligne.
+Un flux qui ne fournit qu'un extrait peut laisser moins de sujets dans l'édition.
 
 ## Lire sur une liseuse sans imprimer
 

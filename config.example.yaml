@@ -3,6 +3,7 @@ demo: true
 
 curation:
   enabled: false # Sélection locale de six sujets IA et tech maximum sur les dernières 24 h.
+  offline_articles: false # Ne retient que le texte fourni dans le champ full_text_field des flux.
 
 reader:
   mode: auto
@@ -52,6 +53,7 @@ news:
   # - name: "Nom du média"
   #   category: "Monde"
   #   url: "https://exemple.org/rss.xml"
+  #   full_text_field: encoded # Également content, description ou summary selon l'éditeur.
 
 tech:
   limit: 6

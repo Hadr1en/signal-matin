@@ -64,7 +64,8 @@ def build_live(
 ) -> MorningEdition:
     now = now or dt.datetime.now().astimezone()
     statuses: list[DataSourceStatus] = []
-    curate = bool(setting(config, "curation.enabled", False))
+    offline_news = bool(setting(config, "curation.offline_articles", False))
+    curate = offline_news or bool(setting(config, "curation.enabled", False))
 
     if _enabled(config, "weather"):
         weather, status = collect_weather(setting(config, "weather", {}) or {})
@@ -99,6 +100,7 @@ def build_live(
             limit=60 if curate else int(setting(config, "news.limit", 12) or 12),
             max_age_hours=int(setting(config, "news.max_age_hours", 72) or 72),
             status_name="Actualites",
+            full_text_only=offline_news,
         )
     else:
         news_items, news_status = [], _disabled("Actualites")
@@ -110,6 +112,7 @@ def build_live(
             limit=40 if curate else int(setting(config, "tech.limit", 6) or 6),
             max_age_hours=int(setting(config, "tech.max_age_hours", 96) or 96),
             status_name="Technologie & IA",
+            full_text_only=offline_news,
         )
     else:
         tech_news, tech_status = [], _disabled("Technologie & IA")
@@ -141,6 +144,7 @@ def build_live(
     edition = MorningEdition(
         generated_at=now,
         demo=False,
+        offline_news=offline_news,
         edition=EditionMeta(
             date=date,
             number=max(1, (date - dt.date(2026, 1, 1)).days + 1),

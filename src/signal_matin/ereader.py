@@ -49,7 +49,7 @@ def _time(value: dt.datetime | None) -> str:
     return f"{local.hour:02d} h {local.minute:02d}" if local.minute else f"{local.hour:02d} h"
 
 
-def _source(item: NewsItem) -> str:
+def _source(item: NewsItem, *, linked: bool = True) -> str:
     source_name = f'<span class="source-name">{_e(item.source.name)}</span>'
     source_date = ""
     if item.source.published_at:
@@ -58,7 +58,7 @@ def _source(item: NewsItem) -> str:
             f'{_e(_date_fr(item.source.published_at.astimezone().date()))}</span>'
         )
     label = source_name + source_date
-    if item.source.url:
+    if linked and item.source.url:
         return f'<a href="{_e(str(item.source.url))}">{label}</a>'
     return label
 
@@ -67,16 +67,19 @@ def _news_article(item: NewsItem, *, lead: bool = False) -> str:
     expanded = item.expanded_summary.strip()
     detail = f"<p>{_e(expanded)}</p>" if expanded and expanded != item.summary else ""
     klass = "article story lead" if lead else "article story"
+    if item.article_body:
+        body = "".join(f"<p>{_e(paragraph)}</p>" for paragraph in item.article_body)
+    else:
+        body = f'<p class="standfirst">{_e(item.summary)}</p>{detail}'
     return f"""
     <div class="story-page">
       <article class="{klass}">
         <header class="story-head">
           <p class="eyebrow">{_e(item.selection_reason or item.category)}</p>
           <h2>{_e(item.title)}</h2>
-          <p class="meta">{_source(item)}</p>
+          <p class="meta">{_source(item, linked=not item.article_body)}</p>
         </header>
-        <p class="standfirst">{_e(item.summary)}</p>
-        {detail}
+        {body}
       </article>
     </div>"""
 
@@ -224,7 +227,7 @@ def _chapters(edition: MorningEdition) -> list[EreaderChapter]:
           <p>{_e(edition.weather.summary)}</p>
           {f'<p class="aside">{_e(edition.weather.advice)}</p>' if edition.weather.advice else ''}
         </section>"""
-    lead = _news_article(edition.news.lead, lead=True) if edition.news.lead else ""
+    lead = _news_article(edition.news.lead, lead=True) if edition.news.lead and not edition.offline_news else ""
     cover_body = f"""
       <div class="cover-title">
         <p class="kicker">Le quotidien personnel</p>
@@ -238,6 +241,16 @@ def _chapters(edition: MorningEdition) -> list[EreaderChapter]:
       {lead}
     """
     chapters.append(EreaderChapter("une", "La une", cover_body))
+
+    if edition.offline_news:
+        items = [edition.news.lead, *edition.news.all_secondary(), *edition.tech_news]
+        for index, item in enumerate((item for item in items if item), 1):
+            chapters.append(EreaderChapter(f"article-{index}", item.title, _news_article(item)))
+        if len(chapters) == 1:
+            chapters.append(EreaderChapter(
+                "articles", "Articles du jour", "<p>Aucun article intégral reçu aujourd’hui.</p>",
+            ))
+        return chapters
 
     agenda = ""
     if edition.agenda:
