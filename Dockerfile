@@ -16,7 +16,9 @@ RUN apt-get update \
 ARG SIGNAL_MATIN_FORMAT=epub
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN if [ "$SIGNAL_MATIN_FORMAT" != "epub" ]; then \
-      python -m playwright install --with-deps chromium \
+      apt-get update \
+      && apt-get install -y --no-install-recommends libatomic1 \
+      && python -m playwright install --with-deps --only-shell chromium \
       && rm -rf /var/lib/apt/lists/*; \
     fi
 
