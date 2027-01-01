@@ -948,18 +948,46 @@ def render_html(edition: MorningEdition, css: str | None = None) -> str:
         stories = []
         for item in (item for item in items if item and item.article_body):
             paragraphs = "".join(f"<p>{_e(paragraph)}</p>" for paragraph in item.article_body)
-            stories.append(f'<article class="offline-story"><p class="article-meta">{_source_line(item)}</p>'
-                           f"<h1>{_e(item.title)}</h1>{paragraphs}</article>")
+            stories.append(
+                f'<article class="offline-story"><header class="offline-head">'
+                f'<p class="article-meta">{_source_line(item)}</p>'
+                f'<h1>{_e(item.title)}</h1></header>'
+                f'<div class="offline-columns">{paragraphs}</div></article>'
+            )
         offline_section = "".join(stories) or (
             '<article class="offline-story"><h1>Articles du jour</h1>'
             '<p>Aucun article intégral reçu aujourd’hui.</p></article>'
         )
         css += """
-        @page offline { size: A4; margin: 14mm 16mm; }
+        @page offline {
+          size: A4;
+          margin: 19mm 13mm 15mm;
+          @top-left {
+            content: "Signal Matin";
+            font: bold 10pt Georgia, serif;
+            border-bottom: .35mm solid #151515;
+          }
+          @top-right {
+            content: "ARTICLES";
+            font: 7pt Arial, sans-serif;
+            letter-spacing: .12em;
+            border-bottom: .35mm solid #151515;
+          }
+          @bottom-right {
+            content: counter(page);
+            font: 7pt Arial, sans-serif;
+          }
+        }
         .offline-story { page: offline; break-before: page; break-inside: auto;
-                         max-width: 178mm; margin: 0 auto; overflow-wrap: anywhere; }
-        .offline-story h1 { font: bold 22pt var(--display); margin: 0 0 6mm; }
-        .offline-story p:not(.article-meta) { font-size: 11pt; line-height: 1.45; }
+                         max-width: 184mm; margin: 0 auto; overflow-wrap: anywhere; }
+        .offline-head { border-bottom: .25mm solid var(--ink); margin: 5mm 0 5mm;
+                        padding-bottom: 4mm; break-after: avoid; }
+        .offline-head .article-meta { font-size: 7pt; letter-spacing: .07em; }
+        .offline-story h1 { font: bold 24pt/1.05 var(--display); margin: 0; }
+        .offline-columns { column-count: 2; column-gap: 8mm;
+                           column-rule: .25mm solid var(--shade); }
+        .offline-columns p { font-size: 11pt; line-height: 1.4; margin: 0 0 2.5mm;
+                             orphans: 2; widows: 2; }
         @media print {
           .publication:has(+ .offline-story) { break-after: auto; }
         }
