@@ -1,5 +1,6 @@
 .env
 config.yaml
+nas-config/
 credentials*.json
 token*.json
 client_secret*.json

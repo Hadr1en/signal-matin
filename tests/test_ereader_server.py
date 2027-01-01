@@ -5,6 +5,7 @@ from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -100,6 +101,47 @@ def test_daily_publisher_refreshes_missing_then_at_scheduled_time(tmp_path):
     assert publisher.tick(after) is True
     assert publisher.tick(after) is False
     assert generated == [dt.date(2026, 9, 28), dt.date(2026, 9, 28)]
+    assert publisher.tick(dt.datetime(2026, 9, 29, 0, 0)) is False
+    assert publisher.tick(dt.datetime(2026, 9, 29, 8, 0)) is True
+    assert publisher.tick(dt.datetime(2026, 9, 29, 8, 1)) is False
+
+
+def test_opds_requires_token_and_links_to_downloadable_editions(tmp_path):
+    (tmp_path / "2026-09-28-signal-matin.epub").write_bytes(b"older")
+    (tmp_path / "2026-09-29-signal-matin.epub").write_bytes(b"current")
+    (tmp_path / "2026-09-29-signal-matin-eink.pdf").write_bytes(b"pdf")
+    (tmp_path / "2026-09-29-secret.json").write_bytes(b"secret")
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), make_handler(ReaderLibrary(tmp_path), "private-token"))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    atom = {"a": "http://www.w3.org/2005/Atom"}
+    try:
+        for path in ("/opds", "/opds?token=wrong", "/opds?token=%C3%A9"):
+            with pytest.raises(HTTPError) as error:
+                urlopen(base + path, timeout=2)
+            assert error.value.code == 401
+        with urlopen(base + "/opds?token=private-token", timeout=2) as response:
+            assert response.headers.get_content_type() == "application/atom+xml"
+            assert response.headers.get_param("profile") == "opds-catalog"
+            feed = ET.fromstring(response.read())
+        entries = feed.findall("a:entry", atom)
+        assert [entry.findtext("a:id", namespaces=atom) for entry in entries] == [
+            "urn:signal-matin:editions:2026-09-29",
+            "urn:signal-matin:editions:2026-09-28",
+        ]
+        downloads = {}
+        for link in entries[0].findall("a:link", atom):
+            assert link.attrib["rel"] == "http://opds-spec.org/acquisition"
+            with urlopen(base + link.attrib["href"], timeout=2) as response:
+                assert response.headers.get_content_type() == link.attrib["type"]
+                downloads[link.attrib["type"]] = response.read()
+        assert downloads == {"application/epub+zip": b"current", "application/pdf": b"pdf"}
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
 
 
 def test_refresh_time_validation():

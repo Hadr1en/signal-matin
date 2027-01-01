@@ -6,12 +6,14 @@ import datetime as dt
 import sys
 import webbrowser
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .config import ROOT, load_config, setting
 from .connectors.google_calendar import authorize_google
 from .ereader import SCREEN_PROFILES, generer_epub, generer_pdf_liseuse
 from .ereader_server import (
     DailyPublisher,
+    OPDS_PATH,
     ReaderLibrary,
     ensure_access_token,
     ensure_pairing_code,
@@ -121,7 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="taille du PDF e-ink; sans effet sur l'EPUB reformatable",
     )
     serve = sub.add_parser(
-        "serve", help="publie l'édition liseuse sur une page privée du réseau local")
+        "serve", help="publie les éditions liseuse sur une page privée et un catalogue OPDS")
     serve.add_argument("--config", default="config.yaml", help="fichier YAML local")
     serve.add_argument("--mode", choices=("auto", "compact", "standard", "extended"), default="auto")
     group = serve.add_mutually_exclusive_group()
@@ -137,9 +139,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--input-dir", default="",
         help="dossier facultatif contenant AAAA-MM-JJ-signal-matin.json",
     )
-    serve.add_argument(
+    display = serve.add_mutually_exclusive_group()
+    display.add_argument(
         "--show-url-only", action="store_true",
         help="affiche le favori privé sans démarrer un second serveur",
+    )
+    display.add_argument(
+        "--show-opds-url", action="store_true",
+        help="affiche l'URL privée du catalogue OPDS sans démarrer un second serveur",
     )
     auth = sub.add_parser("auth-google", help="connecte Google Calendar en lecture seule")
     auth.add_argument("--config", default="config.yaml")
@@ -159,6 +166,9 @@ def main(argv: list[str] | None = None) -> int:
             output_dir = ROOT / output_dir
         library = ReaderLibrary(output_dir)
         token = ensure_access_token(output_dir)
+        if args.show_opds_url:
+            print(*reader_urls(args.host, args.port, token, path=OPDS_PATH), sep="\n")
+            return 0
         pairing_code = ensure_pairing_code(output_dir)
         try:
             refresh_at = parse_refresh_time(args.refresh_at)
@@ -193,15 +203,17 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 edition = _edition(publication_args, config)
             epub_path = output_dir / f"{date.isoformat()}-signal-matin.epub"
-            generer_epub(edition, epub_path)
-            if args.format == "both":
-                generer_pdf_liseuse(
-                    edition,
-                    output_dir / f"{date.isoformat()}-signal-matin-eink.pdf",
-                    profile=args.screen,
-                )
-            _, _, data_path = _paths(date)
-            ecrire_edition(edition, data_path)
+            with TemporaryDirectory(dir=output_dir) as staging:
+                staged_epub = Path(staging) / epub_path.name
+                generer_epub(edition, staged_epub)
+                if args.format == "both":
+                    pdf_path = output_dir / f"{date.isoformat()}-signal-matin-eink.pdf"
+                    staged_pdf = Path(staging) / pdf_path.name
+                    generer_pdf_liseuse(edition, staged_pdf, profile=args.screen)
+                    staged_pdf.replace(pdf_path)
+                _, _, data_path = _paths(date)
+                ecrire_edition(edition, data_path)
+                staged_epub.replace(epub_path)
             print(f"Édition liseuse actualisée : {epub_path}", flush=True)
 
         publisher = DailyPublisher(library, publish, refresh_at)

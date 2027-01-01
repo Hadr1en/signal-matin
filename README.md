@@ -227,6 +227,43 @@ output/ereader/2026-09-26-signal-matin.epub
 output/ereader/2026-09-26-signal-matin-eink.pdf
 ```
 
+## Héberger Signal Matin sur un NAS
+
+Avec Docker Compose, Signal Matin génère l'EPUB chaque matin et publie les
+éditions dans un [catalogue OPDS 1.2](https://specs.opds.io/opds-1.2) privé.
+
+```sh
+docker compose up -d --build
+```
+
+Le service démarre en mode démo tant qu'aucune configuration n'est fournie.
+Récupère l'adresse du catalogue en remplaçant `nas.local` par le nom ou l'IP de
+ton NAS, puis ajoute l'adresse complète dans l'application OPDS de ta liseuse.
+
+```sh
+docker compose exec -T signal-matin python main.py serve --show-opds-url --host nas.local
+```
+
+Le jeton dans cette adresse donne accès aux éditions et reste le même après un
+redémarrage. Garde ce lien privé et réserve le port 8844 à ton réseau local.
+La page Web de la liseuse reste disponible sur le même port avec le code
+d'association indiqué dans `docker compose logs signal-matin`.
+
+Pour activer tes sources, copie `config.example.yaml` vers
+`nas-config/config.yaml`, renseigne tes réglages et passe `demo` à `false`.
+Place les variables de tes connecteurs dans `nas-config/.env` et garde ces
+fichiers lisibles par l'utilisateur du conteneur (UID 10001). Utilise des
+chemins absolus sous `/config/` pour les sources locales comme un fichier ICS.
+Applique les changements avec `docker compose restart signal-matin`. L'image
+Compose publie l'EPUB et n'installe pas Chromium.
+
+Dans le fichier `.env` à côté de `compose.yaml`, tu peux définir
+`TZ=Europe/Paris`, `SIGNAL_MATIN_REFRESH_AT=08:00` et
+`SIGNAL_MATIN_PORT=8844`. Pour appliquer ces réglages, relance
+`docker compose up -d`. Si tu changes le port, utilise aussi
+`--port TON_PORT` dans la commande qui affiche le lien OPDS.
+Le volume `editions` conserve le journal, ses archives et le jeton d'accès.
+
 ## Lire sur une liseuse sans imprimer
 
 Le format recommandé est l'**EPUB** : le texte se réorganise selon l'écran et
