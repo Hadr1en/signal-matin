@@ -17,6 +17,7 @@ from signal_matin.ereader_server import (
     ensure_pairing_code,
     make_handler,
     parse_refresh_time,
+    prune_editions,
     render_library_page,
 )
 
@@ -148,3 +149,13 @@ def test_refresh_time_validation():
     assert parse_refresh_time("08:05") == dt.time(8, 5)
     with pytest.raises(ValueError):
         parse_refresh_time("25:00")
+
+
+def test_retention_keeps_seven_calendar_days_and_unrelated_files(tmp_path):
+    expired = ["2026-09-22-signal-matin.epub", "2026-09-22-signal-matin-eink.pdf"]
+    kept = ["2026-09-23-signal-matin.epub", "2026-09-29-signal-matin.epub",
+            "2026-09-22-other.epub", ".access-token"]
+    for name in expired + kept:
+        (tmp_path / name).touch()
+    prune_editions(tmp_path, dt.date(2026, 9, 29), 7, (".epub", "-eink.pdf"))
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(kept)

@@ -263,6 +263,10 @@ Dans le fichier `.env` à côté de `compose.yaml`, tu peux définir
 `docker compose up -d`. Si tu changes le port, utilise aussi
 `--port TON_PORT` dans la commande qui affiche le lien OPDS.
 Le volume `editions` conserve le journal, ses archives et le jeton d'accès.
+Dans `nas-config/config.yaml`, `reader.mode: standard` fixe le format et
+`reader.retention_days: 7` supprime les éditions générées antérieures aux sept
+derniers jours calendaires, aujourd'hui inclus. Les paramètres
+`news.max_age_hours` et `tech.max_age_hours` règlent l'âge des articles à la collecte.
 
 ## Lire sur une liseuse sans imprimer
 

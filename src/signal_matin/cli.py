@@ -18,6 +18,7 @@ from .ereader_server import (
     ensure_access_token,
     ensure_pairing_code,
     parse_refresh_time,
+    prune_editions,
     reader_urls,
     serve_reader,
 )
@@ -174,6 +175,13 @@ def main(argv: list[str] | None = None) -> int:
             refresh_at = parse_refresh_time(args.refresh_at)
         except ValueError as error:
             raise SystemExit(str(error)) from error
+        retention_days = setting(config, "reader.retention_days", 0)
+        if type(retention_days) is not int or not 0 <= retention_days <= 36500:
+            raise SystemExit("reader.retention_days doit être un entier entre 0 et 36500.")
+        if args.mode == "auto":
+            args.mode = setting(config, "reader.mode", "auto")
+            if args.mode not in ("auto", "compact", "standard", "extended"):
+                raise SystemExit("reader.mode doit valoir auto, compact, standard ou extended.")
 
         urls = reader_urls(args.host, args.port)
         if args.show_url_only:
@@ -216,7 +224,14 @@ def main(argv: list[str] | None = None) -> int:
                 staged_epub.replace(epub_path)
             print(f"Édition liseuse actualisée : {epub_path}", flush=True)
 
-        publisher = DailyPublisher(library, publish, refresh_at)
+        def prune(today: dt.date) -> None:
+            prune_editions(output_dir, today, retention_days, (".epub", "-eink.pdf"))
+            _, _, data_path = _paths(today)
+            prune_editions(data_path.parent, today, retention_days, (".json",))
+
+        publisher = DailyPublisher(
+            library, publish, refresh_at, maintain=prune if retention_days else None,
+        )
         publisher.start()
         print("Signal Matin est disponible sur le réseau local :", flush=True)
         for url in urls:

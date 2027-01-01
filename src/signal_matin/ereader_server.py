@@ -100,6 +100,19 @@ def _edition_date(path: Path) -> dt.date | None:
         return None
 
 
+def prune_editions(directory: Path, today: dt.date, days: int, suffixes: tuple[str, ...]) -> None:
+    cutoff = today - dt.timedelta(days=days - 1)
+    if not directory.is_dir():
+        return
+    for path in directory.iterdir():
+        date = _edition_date(path)
+        if date is None or date >= cutoff:
+            continue
+        if path.name in {f"{date.isoformat()}-signal-matin{suffix}" for suffix in suffixes}:
+            if not path.is_symlink() and path.is_file():
+                path.unlink(missing_ok=True)
+
+
 @dataclass(frozen=True)
 class ReaderFile:
     path: Path
@@ -353,6 +366,7 @@ class DailyPublisher:
         refresh_at: dt.time,
         *,
         poll_seconds: float = 30.0,
+        maintain: Callable[[dt.date], None] | None = None,
     ):
         self.library = library
         self.generate = generate
@@ -361,6 +375,8 @@ class DailyPublisher:
         self.last_scheduled_refresh: dt.date | None = None
         self.last_error: str = ""
         self._initial_publication = True
+        self.maintain = maintain
+        self._maintained_date: dt.date | None = None
         self._stop = threading.Event()
 
     def _has_today(self, today: dt.date) -> bool:
@@ -369,6 +385,12 @@ class DailyPublisher:
     def tick(self, now: dt.datetime | None = None) -> bool:
         now = now or dt.datetime.now().astimezone()
         today = now.date()
+        if self.maintain and self._maintained_date != today:
+            try:
+                self.maintain(today)
+                self._maintained_date = today
+            except OSError:
+                logging.warning("Impossible de purger toutes les éditions expirées.")
         due = now.timetz().replace(tzinfo=None) >= self.refresh_at
         if self._initial_publication and self._has_today(today):
             self._initial_publication = False
