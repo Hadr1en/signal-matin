@@ -8,7 +8,10 @@ from __future__ import annotations
 import datetime as dt
 import html
 import json
+import logging
+import os
 import secrets
+import shutil
 import socket
 import threading
 import time
@@ -19,11 +22,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qs, quote, urlsplit
+from xml.etree import ElementTree as ET
 
 
 TOKEN_FILE = ".access-token"
 PAIRING_FILE = ".pairing-code.json"
-SUPPORTED_SUFFIXES = {".epub", ".pdf"}
+READER_MEDIA_TYPES = {".epub": "application/epub+zip", ".pdf": "application/pdf"}
+OPDS_MEDIA_TYPE = "application/atom+xml;profile=opds-catalog;kind=acquisition"
+OPDS_PATH = "/opds"
 
 
 def parse_refresh_time(value: str) -> dt.time:
@@ -96,6 +102,19 @@ def _edition_date(path: Path) -> dt.date | None:
         return None
 
 
+def prune_editions(directory: Path, today: dt.date, days: int, suffixes: tuple[str, ...]) -> None:
+    cutoff = today - dt.timedelta(days=days - 1)
+    if not directory.is_dir():
+        return
+    for path in directory.iterdir():
+        date = _edition_date(path)
+        if date is None or date >= cutoff:
+            continue
+        if path.name in {f"{date.isoformat()}-signal-matin{suffix}" for suffix in suffixes}:
+            if not path.is_symlink() and path.is_file():
+                path.unlink(missing_ok=True)
+
+
 @dataclass(frozen=True)
 class ReaderFile:
     path: Path
@@ -112,7 +131,7 @@ class ReaderLibrary:
     def files(self) -> list[ReaderFile]:
         items: list[ReaderFile] = []
         for path in self.directory.iterdir():
-            if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
+            if path.is_symlink() or not path.is_file() or path.suffix.lower() not in READER_MEDIA_TYPES:
                 continue
             date = _edition_date(path)
             if date:
@@ -127,7 +146,7 @@ class ReaderLibrary:
         if Path(name).name != name:
             return None
         candidate = (self.directory / name).resolve()
-        if candidate.parent != self.directory or candidate.suffix.lower() not in SUPPORTED_SUFFIXES:
+        if candidate.parent != self.directory or candidate.suffix.lower() not in READER_MEDIA_TYPES:
             return None
         date = _edition_date(candidate)
         if not candidate.is_file() or date is None:
@@ -141,6 +160,40 @@ def _date_fr(value: dt.date) -> str:
         "juillet", "août", "septembre", "octobre", "novembre", "décembre",
     )
     return f"{value.day} {months[value.month - 1]} {value.year}"
+
+
+def render_opds(library: ReaderLibrary, token: str) -> bytes:
+    feed = ET.Element("feed", xmlns="http://www.w3.org/2005/Atom")
+    feed_id = "urn:signal-matin:editions"
+    ET.SubElement(feed, "id").text = feed_id
+    ET.SubElement(feed, "title").text = "Signal Matin"
+    ET.SubElement(ET.SubElement(feed, "author"), "name").text = "Signal Matin"
+    updated = ET.SubElement(feed, "updated")
+    updated.text = "1970-01-01T00:00:00Z"
+    for relation in ("self", "start"):
+        ET.SubElement(feed, "link", rel=relation, type=OPDS_MEDIA_TYPE,
+                      href=f"{OPDS_PATH}?token={quote(token, safe='')}")
+
+    editions: dict[dt.date, list[tuple[ReaderFile, str]]] = {}
+    for item in library.files():
+        try:
+            mtime = item.path.stat().st_mtime
+        except FileNotFoundError:
+            continue
+        timestamp = dt.datetime.fromtimestamp(mtime, dt.timezone.utc).isoformat(timespec="seconds")
+        editions.setdefault(item.date, []).append((item, timestamp))
+    for date, formats in editions.items():
+        entry = ET.SubElement(feed, "entry")
+        ET.SubElement(entry, "id").text = f"{feed_id}:{date.isoformat()}"
+        ET.SubElement(entry, "title").text = f"Signal Matin du {_date_fr(date)}"
+        timestamp = max(stamp for _, stamp in formats)
+        ET.SubElement(entry, "updated").text = timestamp
+        updated.text = max(updated.text, timestamp)
+        for item, _ in formats:
+            ET.SubElement(entry, "link", rel="http://opds-spec.org/acquisition",
+                          type=READER_MEDIA_TYPES[item.path.suffix.lower()],
+                          href=f"/download/{quote(item.path.name)}?token={quote(token, safe='')}")
+    return ET.tostring(feed, encoding="utf-8", xml_declaration=True)
 
 
 def render_library_page(library: ReaderLibrary, token: str) -> bytes:
@@ -206,11 +259,11 @@ def make_handler(library: ReaderLibrary, token: str) -> type[BaseHTTPRequestHand
 
         def _authorized(self, query: dict[str, list[str]]) -> bool:
             supplied = (query.get("token") or [""])[0]
-            if supplied and secrets.compare_digest(supplied, token):
+            if supplied and secrets.compare_digest(supplied.encode(), token.encode()):
                 return True
             cookie = SimpleCookie(self.headers.get("Cookie", ""))
             saved = cookie.get("signal_matin")
-            return bool(saved and secrets.compare_digest(saved.value, token))
+            return bool(saved and secrets.compare_digest(saved.value.encode(), token.encode()))
 
         def _send(self, status: HTTPStatus, content_type: str, body: bytes) -> None:
             self.send_response(status)
@@ -250,6 +303,9 @@ def make_handler(library: ReaderLibrary, token: str) -> type[BaseHTTPRequestHand
                     render_library_page(library, token),
                 )
                 return
+            if request.path == OPDS_PATH:
+                self._send(HTTPStatus.OK, OPDS_MEDIA_TYPE, render_opds(library, token))
+                return
             prefix = "/download/"
             if request.path.startswith(prefix):
                 from urllib.parse import unquote
@@ -258,20 +314,26 @@ def make_handler(library: ReaderLibrary, token: str) -> type[BaseHTTPRequestHand
                 if item is None:
                     self._send(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Introuvable")
                     return
-                body = item.path.read_bytes()
-                content_type = (
-                    "application/epub+zip" if item.path.suffix.lower() == ".epub"
-                    else "application/pdf"
-                )
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Content-Disposition", f'attachment; filename="{item.path.name}"')
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.end_headers()
-                self.wfile.write(body)
+                try:
+                    stream = item.path.open("rb")
+                except FileNotFoundError:
+                    self._send(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Introuvable")
+                    return
+                with stream:
+                    size = os.fstat(stream.fileno()).st_size
+                    content_type = READER_MEDIA_TYPES[item.path.suffix.lower()]
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", content_type)
+                    self.send_header("Content-Length", str(size))
+                    self.send_header("Content-Disposition", f'attachment; filename="{item.path.name}"')
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Referrer-Policy", "no-referrer")
+                    self.end_headers()
+                    try:
+                        shutil.copyfileobj(stream, self.wfile, length=64 * 1024)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
                 return
             self._send(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Introuvable")
 
@@ -315,6 +377,8 @@ class DailyPublisher:
         refresh_at: dt.time,
         *,
         poll_seconds: float = 30.0,
+        maintain: Callable[[dt.date], None] | None = None,
+        required_suffixes: tuple[str, ...] = (".epub",),
     ):
         self.library = library
         self.generate = generate
@@ -322,27 +386,42 @@ class DailyPublisher:
         self.poll_seconds = poll_seconds
         self.last_scheduled_refresh: dt.date | None = None
         self.last_error: str = ""
+        self._initial_publication = True
+        self.maintain = maintain
+        self.required_suffixes = required_suffixes
+        self._maintained_date: dt.date | None = None
         self._stop = threading.Event()
 
     def _has_today(self, today: dt.date) -> bool:
-        return any(item.date == today and item.path.suffix.lower() == ".epub" for item in self.library.files())
+        names = [item.path.name.lower() for item in self.library.files() if item.date == today]
+        return all(any(name.endswith(suffix) for name in names) for suffix in self.required_suffixes)
 
     def tick(self, now: dt.datetime | None = None) -> bool:
         now = now or dt.datetime.now().astimezone()
         today = now.date()
+        if self.maintain and self._maintained_date != today:
+            try:
+                self.maintain(today)
+                self._maintained_date = today
+            except OSError:
+                logging.warning("Impossible de purger toutes les éditions expirées.")
         due = now.timetz().replace(tzinfo=None) >= self.refresh_at
-        should_generate = not self._has_today(today) or (
-            due and self.last_scheduled_refresh != today
-        )
+        if self._initial_publication and self._has_today(today):
+            self._initial_publication = False
+        should_generate = self._initial_publication or (due and self.last_scheduled_refresh != today)
         if not should_generate:
             return False
         try:
             self.generate(today)
+            self._initial_publication = False
             self.last_error = ""
             if due:
                 self.last_scheduled_refresh = today
             return True
         except Exception as error:  # le serveur doit conserver l'édition précédente
+            if not self.last_error:
+                logging.warning("Publication du %s en échec (%s), nouvel essai prévu.",
+                                today, type(error).__name__)
             self.last_error = str(error)
             return False
 
@@ -372,12 +451,12 @@ def local_ipv4_addresses() -> list[str]:
     return sorted(addresses)
 
 
-def reader_urls(host: str, port: int, token: str | None = None) -> list[str]:
+def reader_urls(host: str, port: int, token: str | None = None, *, path: str = "/") -> list[str]:
     hosts = local_ipv4_addresses() if host in {"0.0.0.0", "::"} else [host]
     if not hosts:
         hosts = ["127.0.0.1"]
     suffix = f"?token={quote(token)}" if token else ""
-    return [f"http://{address}:{port}/{suffix}" for address in hosts]
+    return [f"http://{address}:{port}{path}{suffix}" for address in hosts]
 
 
 def serve_reader(

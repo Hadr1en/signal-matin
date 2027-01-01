@@ -8,6 +8,7 @@ import re
 import urllib.request
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 
 from ..models import DataSourceStatus, DataState, NewsItem, SourceRef
 
@@ -36,6 +37,65 @@ def _plain(value: str) -> str:
     return " ".join(re.sub(r"<[^>]+>", " ", html.unescape(value or "")).split())
 
 
+class _ArticleText(HTMLParser):
+    _blocks = {"p", "div", "br", "li", "blockquote", "pre", "figcaption",
+               "h1", "h2", "h3", "h4", "h5", "h6", "tr", "hr"}
+    _hidden = {"script", "style", "template"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.paragraphs: list[str] = []
+        self._text: list[str] = []
+        self._suppressed = 0
+
+    def flush(self) -> None:
+        paragraph = " ".join("".join(self._text).split())
+        if paragraph:
+            self.paragraphs.append(paragraph)
+        self._text.clear()
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        if tag in self._hidden:
+            self._suppressed += 1
+        if not self._suppressed and tag in self._blocks:
+            self.flush()
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._hidden and self._suppressed:
+            self._suppressed -= 1
+        if not self._suppressed and tag in self._blocks:
+            self.flush()
+
+    def handle_data(self, data: str) -> None:
+        if not self._suppressed:
+            self._text.append(data)
+
+
+def _article_body(node: ET.Element, field: str, summary: str) -> list[str]:
+    if field not in {"encoded", "content", "description", "summary"}:
+        return []
+    for child in node:
+        if _tag(child) != field or child.get("src") or child.get("url"):
+            continue
+        parser = _ArticleText()
+        markup = child.text or ""
+        markup += "".join(ET.tostring(part, encoding="unicode") for part in child)
+        parser.feed(markup)
+        parser.close()
+        parser.flush()
+        paragraphs = parser.paragraphs
+        end = " ".join(paragraphs[-3:])
+        if re.search(r"\b(read full article|read the full article|lire la suite|abonnez-vous pour lire|continue reading)\b",
+                     end, re.IGNORECASE):
+            continue
+        if len(" ".join(paragraphs)) < 300:
+            continue
+        if field in {"encoded", "content"} and " ".join(paragraphs) == summary:
+            continue
+        return paragraphs
+    return []
+
+
 def _date(element: ET.Element) -> dt.datetime | None:
     value = _text(element, {"pubdate", "published", "updated", "date"})
     if not value:
@@ -59,6 +119,7 @@ def _payload(url: str) -> bytes:
 def collect_rss(
     feeds: list, now: dt.datetime, *, limit: int = 12, max_age_hours: int = 72,
     status_name: str = "Actualites",
+    full_text_only: bool = False,
 ) -> tuple[list[NewsItem], DataSourceStatus]:
     if not feeds:
         return [], DataSourceStatus(
@@ -72,12 +133,14 @@ def collect_rss(
     per_feed = max(2, math.ceil(limit / max(1, len(feeds))))
     errors = 0
     for entry in feeds:
+        full_text_field = ""
         if isinstance(entry, str):
             name, category, url = "Source", "Actualites", entry
         elif isinstance(entry, dict):
             name = str(entry.get("name") or entry.get("nom") or "Source")
             category = str(entry.get("category") or entry.get("categorie") or "Actualites")
             url = str(entry.get("url") or "")
+            full_text_field = str(entry.get("full_text_field") or "")
         else:
             continue
         if not url:
@@ -104,13 +167,17 @@ def collect_rss(
                     continue
                 if published and (published < cutoff or published > future_limit):
                     continue
-                seen.add(key)
                 summary = _plain(_text(node, {"description", "summary", "content"}))
+                body = _article_body(node, full_text_field, summary)
+                if full_text_only and not body:
+                    continue
+                seen.add(key)
                 bucket.append(NewsItem(
                     title=title,
                     category=category,
-                    summary=summary or "Resume non fourni par le flux.",
-                    expanded_summary=summary,
+                    summary=(summary or (body[0] if body else "Resume non fourni par le flux."))[:1600],
+                    expanded_summary=summary[:3200],
+                    article_body=body,
                     source=SourceRef(name=name, url=link, published_at=published),
                 ))
                 if len(bucket) >= per_feed:

@@ -98,6 +98,8 @@ class NewsItem(Modele):
     category: str = Field(default="Actualites", max_length=80)
     summary: str = Field(min_length=1, max_length=1600)
     expanded_summary: str = Field(default="", max_length=3200)
+    selection_reason: str = Field(default="", max_length=80)
+    article_body: list[str] = Field(default_factory=list)
     source: SourceRef
     importance: Importance = Importance.NORMAL
     illustration: Illustration | None = None
@@ -241,6 +243,7 @@ class TechBrief(Modele):
 
 
 class MorningEdition(Modele):
+    offline_news: bool = False
     schema_version: Literal["1.0"] = "1.0"
     generated_at: dt.datetime
     demo: bool = False

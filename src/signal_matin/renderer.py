@@ -195,7 +195,7 @@ def task_list(title: str, items: list[TaskItem], limit: int = 6) -> str:
 def _source_line(item: NewsItem) -> str:
     source = item.source
     published = source.published_at.astimezone().strftime("%H:%M") if source.published_at else ""
-    bits = [item.category.upper(), source.name]
+    bits = [(item.selection_reason or item.category).upper(), source.name]
     if published:
         bits.append(published)
     return " / ".join(_e(bit) for bit in bits if bit)
@@ -942,10 +942,60 @@ def render_html(edition: MorningEdition, css: str | None = None) -> str:
     pagination = PAGINATION_PATH.read_text(encoding="utf-8")
     mode = edition.edition.density
     pages = [_page_one(edition)]
+    offline_section = ""
+    if edition.offline_news:
+        items = [edition.news.lead, *edition.news.all_secondary(), *edition.tech_news]
+        stories = []
+        for item in (item for item in items if item and item.article_body):
+            paragraphs = "".join(f"<p>{_e(paragraph)}</p>" for paragraph in item.article_body)
+            stories.append(
+                f'<article class="offline-story"><header class="offline-head">'
+                f'<p class="article-meta">{_source_line(item)}</p>'
+                f'<h1>{_e(item.title)}</h1></header>'
+                f'<div class="offline-columns">{paragraphs}</div></article>'
+            )
+        offline_section = "".join(stories) or (
+            '<article class="offline-story"><h1>Articles du jour</h1>'
+            '<p>Aucun article intégral reçu aujourd’hui.</p></article>'
+        )
+        css += """
+        @page offline {
+          size: A4;
+          margin: 19mm 13mm 15mm;
+          @top-left {
+            content: "Signal Matin";
+            font: bold 10pt Georgia, serif;
+            border-bottom: .35mm solid #151515;
+          }
+          @top-right {
+            content: "ARTICLES";
+            font: 7pt Arial, sans-serif;
+            letter-spacing: .12em;
+            border-bottom: .35mm solid #151515;
+          }
+          @bottom-right {
+            content: counter(page);
+            font: 7pt Arial, sans-serif;
+          }
+        }
+        .offline-story { page: offline; break-before: page; break-inside: auto;
+                         max-width: 184mm; margin: 0 auto; overflow-wrap: anywhere; }
+        .offline-head { border-bottom: .25mm solid var(--ink); margin: 5mm 0 5mm;
+                        padding-bottom: 4mm; break-after: avoid; }
+        .offline-head .article-meta { font-size: 7pt; letter-spacing: .07em; }
+        .offline-story h1 { font: bold 24pt/1.05 var(--display); margin: 0; }
+        .offline-columns { column-count: 2; column-gap: 8mm;
+                           column-rule: .25mm solid var(--shade); }
+        .offline-columns p { font-size: 11pt; line-height: 1.4; margin: 0 0 2.5mm;
+                             orphans: 2; widows: 2; }
+        @media print {
+          .publication:has(+ .offline-story) { break-after: auto; }
+        }
+        """
     secondary = edition.news.all_secondary()
     brief_count = min(FRONT_BRIEF_LIMIT, len(secondary))
     detail_chunks: list[list[NewsItem]] = []
-    if brief_count:
+    if brief_count and not edition.offline_news:
         if mode == DensityMode.COMPACT:
             detail_chunks = [secondary[:FRONT_BRIEF_LIMIT]]
         else:
@@ -972,7 +1022,9 @@ def render_html(edition: MorningEdition, css: str | None = None) -> str:
             has_more=part + 1 < len(detail_chunks),
         ))
         number += 1
-    if mode == DensityMode.COMPACT:
+    if edition.offline_news:
+        pass
+    elif mode == DensityMode.COMPACT:
         pages.append(_page_compact(edition, number, start=detail_count))
         pages.append(_page_learning(edition, number + 1))
     elif mode == DensityMode.STANDARD:
@@ -1010,7 +1062,7 @@ def render_html(edition: MorningEdition, css: str | None = None) -> str:
   <style>{css}</style>
 </head>
 <body class="density-{mode.value}">
-  <div class="publication">{''.join(pages)}</div>
+  <div class="publication">{''.join(pages)}</div>{offline_section}
   <script>{pagination}</script>
 </body>
 </html>"""

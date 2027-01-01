@@ -1,6 +1,14 @@
 # Copie vers config.yaml. Le mode démo garantit un premier rendu immédiat.
 demo: true
 
+curation:
+  enabled: false # Sélection locale de six sujets IA et tech maximum sur les dernières 24 h.
+  offline_articles: false # Ne retient que le texte fourni dans le champ full_text_field des flux.
+
+reader:
+  mode: auto
+  retention_days: 0 # 0 conserve toutes les éditions ; 7 conserve aujourd'hui et les six jours précédents.
+
 paper:
   title: "Signal Matin"
   subtitle: "Le journal anti-scroll"
@@ -45,6 +53,7 @@ news:
   # - name: "Nom du média"
   #   category: "Monde"
   #   url: "https://exemple.org/rss.xml"
+  #   full_text_field: encoded # Également content, description ou summary selon l'éditeur.
 
 tech:
   limit: 6

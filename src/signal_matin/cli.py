@@ -6,16 +6,19 @@ import datetime as dt
 import sys
 import webbrowser
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .config import ROOT, load_config, setting
 from .connectors.google_calendar import authorize_google
 from .ereader import SCREEN_PROFILES, generer_epub, generer_pdf_liseuse
 from .ereader_server import (
     DailyPublisher,
+    OPDS_PATH,
     ReaderLibrary,
     ensure_access_token,
     ensure_pairing_code,
     parse_refresh_time,
+    prune_editions,
     reader_urls,
     serve_reader,
 )
@@ -121,7 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="taille du PDF e-ink; sans effet sur l'EPUB reformatable",
     )
     serve = sub.add_parser(
-        "serve", help="publie l'édition liseuse sur une page privée du réseau local")
+        "serve", help="publie les éditions liseuse sur une page privée et un catalogue OPDS")
     serve.add_argument("--config", default="config.yaml", help="fichier YAML local")
     serve.add_argument("--mode", choices=("auto", "compact", "standard", "extended"), default="auto")
     group = serve.add_mutually_exclusive_group()
@@ -130,16 +133,24 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="127.0.0.1", help="0.0.0.0 pour autoriser le Wi-Fi local")
     serve.add_argument("--port", type=int, default=8844)
     serve.add_argument("--refresh-at", default="08:00", help="mise à jour quotidienne HH:MM")
-    serve.add_argument("--format", choices=("epub", "both"), default="epub")
+    serve.add_argument(
+        "--format", choices=("epub", "both", "epub-a4"), default="epub",
+        help="EPUB seul, EPUB avec PDF e-ink (both), ou EPUB avec PDF A4 (epub-a4)",
+    )
     serve.add_argument("--screen", choices=tuple(SCREEN_PROFILES), default="medium")
     serve.add_argument("--output-dir", default="output/ereader")
     serve.add_argument(
         "--input-dir", default="",
         help="dossier facultatif contenant AAAA-MM-JJ-signal-matin.json",
     )
-    serve.add_argument(
+    display = serve.add_mutually_exclusive_group()
+    display.add_argument(
         "--show-url-only", action="store_true",
         help="affiche le favori privé sans démarrer un second serveur",
+    )
+    display.add_argument(
+        "--show-opds-url", action="store_true",
+        help="affiche l'URL privée du catalogue OPDS sans démarrer un second serveur",
     )
     auth = sub.add_parser("auth-google", help="connecte Google Calendar en lecture seule")
     auth.add_argument("--config", default="config.yaml")
@@ -159,11 +170,21 @@ def main(argv: list[str] | None = None) -> int:
             output_dir = ROOT / output_dir
         library = ReaderLibrary(output_dir)
         token = ensure_access_token(output_dir)
+        if args.show_opds_url:
+            print(*reader_urls(args.host, args.port, token, path=OPDS_PATH), sep="\n")
+            return 0
         pairing_code = ensure_pairing_code(output_dir)
         try:
             refresh_at = parse_refresh_time(args.refresh_at)
         except ValueError as error:
             raise SystemExit(str(error)) from error
+        retention_days = setting(config, "reader.retention_days", 0)
+        if type(retention_days) is not int or not 0 <= retention_days <= 36500:
+            raise SystemExit("reader.retention_days doit être un entier entre 0 et 36500.")
+        if args.mode == "auto":
+            args.mode = setting(config, "reader.mode", "auto")
+            if args.mode not in ("auto", "compact", "standard", "extended"):
+                raise SystemExit("reader.mode doit valoir auto, compact, standard ou extended.")
 
         urls = reader_urls(args.host, args.port)
         if args.show_url_only:
@@ -192,19 +213,35 @@ def main(argv: list[str] | None = None) -> int:
                     mode=args.mode,
                 )
                 edition = _edition(publication_args, config)
-            epub_path = output_dir / f"{date.isoformat()}-signal-matin.epub"
-            generer_epub(edition, epub_path)
-            if args.format == "both":
-                generer_pdf_liseuse(
-                    edition,
-                    output_dir / f"{date.isoformat()}-signal-matin-eink.pdf",
-                    profile=args.screen,
-                )
-            _, _, data_path = _paths(date)
-            ecrire_edition(edition, data_path)
+            stem = f"{date.isoformat()}-signal-matin"
+            epub_path = output_dir / f"{stem}.epub"
+            with TemporaryDirectory(dir=output_dir) as staging:
+                staged_epub = Path(staging) / epub_path.name
+                generer_epub(edition, staged_epub)
+                if args.format == "both":
+                    pdf_path = output_dir / f"{stem}-eink.pdf"
+                    staged_pdf = Path(staging) / pdf_path.name
+                    generer_pdf_liseuse(edition, staged_pdf, profile=args.screen)
+                    staged_pdf.replace(pdf_path)
+                _, _, data_path = _paths(date)
+                ecrire_edition(edition, data_path)
+                staged_epub.replace(epub_path)
+                if args.format == "epub-a4":
+                    pdf_path = output_dir / f"{stem}-a4.pdf"
+                    staged_pdf = Path(staging) / pdf_path.name
+                    generer_pdf(edition, staged_pdf)
+                    staged_pdf.replace(pdf_path)
             print(f"Édition liseuse actualisée : {epub_path}", flush=True)
 
-        publisher = DailyPublisher(library, publish, refresh_at)
+        def prune(today: dt.date) -> None:
+            prune_editions(output_dir, today, retention_days, (".epub", "-eink.pdf", "-a4.pdf"))
+            _, _, data_path = _paths(today)
+            prune_editions(data_path.parent, today, retention_days, (".json",))
+
+        publisher = DailyPublisher(
+            library, publish, refresh_at, maintain=prune if retention_days else None,
+            required_suffixes=(".epub", "-a4.pdf") if args.format == "epub-a4" else (".epub",),
+        )
         publisher.start()
         print("Signal Matin est disponible sur le réseau local :", flush=True)
         for url in urls:
