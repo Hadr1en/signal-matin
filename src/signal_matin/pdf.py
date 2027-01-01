@@ -20,8 +20,11 @@ def _browser_candidates() -> list[Path]:
 
 
 def _launch_browser(playwright):
+    args = []
+    if os.environ.get("SIGNAL_MATIN_PDF_LOW_MEMORY") == "1":
+        args = ["--disable-gpu", "--disable-software-rasterizer", "--no-zygote"]
     try:
-        return playwright.chromium.launch(headless=True)
+        return playwright.chromium.launch(headless=True, args=args)
     except Exception as first_error:
         for executable in _browser_candidates():
             try:

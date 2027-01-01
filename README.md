@@ -258,6 +258,8 @@ Applique les changements avec `docker compose restart signal-matin`.
 Pour proposer le PDF A4 en plus de l'EPUB dans le catalogue, ajoute
 `SIGNAL_MATIN_FORMAT=epub-a4` dans le fichier `.env` à côté de `compose.yaml`,
 puis lance `docker compose up -d --build` pour installer Chromium dans l'image.
+Le réglage Compose `SIGNAL_MATIN_PDF_LOW_MEMORY=1` désactive l'accélération
+graphique et le processus zygote de Chromium pour le rendu PDF sans interface.
 
 Dans le fichier `.env` à côté de `compose.yaml`, tu peux définir
 `TZ=Europe/Paris`, `SIGNAL_MATIN_REFRESH_AT=08:00` et

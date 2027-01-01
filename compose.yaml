@@ -8,6 +8,7 @@ services:
     restart: unless-stopped
     environment:
       TZ: "${TZ:-Europe/Paris}"
+      SIGNAL_MATIN_PDF_LOW_MEMORY: "${SIGNAL_MATIN_PDF_LOW_MEMORY:-0}"
     command:
       - serve
       - --host
