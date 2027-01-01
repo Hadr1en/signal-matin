@@ -229,6 +229,12 @@ output/ereader/2026-09-26-signal-matin-eink.pdf
 
 ## Héberger Signal Matin sur un NAS
 
+L'édition paraît chaque matin dans un catalogue OPDS privé. On peut y
+télécharger l'**EPUB reformatable** et, si activé, le **PDF A4** avec une une de
+journal et des pages d'articles en deux colonnes en mode hors ligne. Une fois
+l'édition téléchargée sur la liseuse, le corps des articles fourni par les flux
+reste lisible sans connexion.
+
 Pour un NAS Linux x86-64, la page **Releases** du dépôt fournit une image
 préconstruite avec EPUB et PDF A4. Télécharge `signal-matin-linux-amd64.tar.gz`
 et `compose.yaml` depuis la même release, puis exécute dans leur dossier :
@@ -277,7 +283,10 @@ graphique et le processus zygote de Chromium pour le rendu PDF sans interface.
 
 Dans le fichier `.env` à côté de `compose.yaml`, tu peux définir
 `TZ=Europe/Paris`, `SIGNAL_MATIN_REFRESH_AT=08:00` et
-`SIGNAL_MATIN_PORT=8844`. Pour appliquer ces réglages, relance
+`SIGNAL_MATIN_PORT=8844`. Le conteneur s'appelle `signal-matin` par défaut.
+Pour une deuxième installation sur le même hôte, choisis un autre nom avec
+`SIGNAL_MATIN_CONTAINER_NAME`, ainsi qu'un autre projet Compose et un autre port.
+Pour appliquer ces réglages, relance
 `docker compose up -d`. Si tu changes le port, utilise aussi
 `--port TON_PORT` dans la commande qui affiche le lien OPDS.
 Le volume `editions` conserve le journal, ses archives et le jeton d'accès.
@@ -288,10 +297,40 @@ derniers jours calendaires, aujourd'hui inclus. Les paramètres
 `curation.enabled: true` sélectionne localement jusqu'à six sujets IA et tech
 datés des dernières 24 heures. Le tri utilise les titres et résumés des flux,
 limite les répétitions et retient jusqu'à deux sujets par média.
-\`curation.offline_articles: true\` ne retient que les articles dont un flux
-fournit le corps, via le champ \`full_text_field\` configuré pour chaque source.
-Le texte est intégré à l'EPUB et au PDF A4 pour la lecture hors ligne.
-Un flux qui ne fournit qu'un extrait peut laisser moins de sujets dans l'édition.
+
+### Actus, météo et lecture hors ligne
+
+`curation.offline_articles: true` sélectionne seulement les articles dont le
+flux fournit le corps. Déclare dans `full_text_field` le champ utilisé par chaque
+éditeur (`encoded`, `content`, `description` ou `summary`). Le nombre de sujets
+peut varier selon les publications des dernières 24 heures.
+
+```yaml
+demo: false
+reader:
+  mode: standard
+  retention_days: 7
+curation:
+  enabled: true
+  offline_articles: true
+news:
+  max_age_hours: 24
+  feeds:
+    - name: Mozilla francophone
+      url: https://blog.mozfr.org/feed/atom
+      full_text_field: content
+tech:
+  max_age_hours: 24
+  feeds:
+    - name: The New Stack
+      url: https://thenewstack.io/category/ai/feed/
+      full_text_field: encoded
+```
+
+Pour ajouter la météo sur la une, active `modules.weather` et renseigne
+`weather.location`, `weather.latitude` et `weather.longitude`. Les données
+viennent d'Open-Meteo. La sélection des sujets s'effectue dans le conteneur,
+sans envoyer les titres et résumés à un modèle externe.
 
 ## Lire sur une liseuse sans imprimer
 
