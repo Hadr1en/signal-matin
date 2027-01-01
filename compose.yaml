@@ -1,5 +1,6 @@
 services:
   signal-matin:
+    container_name: "${SIGNAL_MATIN_CONTAINER_NAME:-signal-matin}"
     build:
       context: .
       args:
