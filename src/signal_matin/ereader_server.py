@@ -9,7 +9,9 @@ import datetime as dt
 import html
 import json
 import logging
+import os
 import secrets
+import shutil
 import socket
 import threading
 import time
@@ -312,17 +314,26 @@ def make_handler(library: ReaderLibrary, token: str) -> type[BaseHTTPRequestHand
                 if item is None:
                     self._send(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Introuvable")
                     return
-                body = item.path.read_bytes()
-                content_type = READER_MEDIA_TYPES[item.path.suffix.lower()]
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Content-Disposition", f'attachment; filename="{item.path.name}"')
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.end_headers()
-                self.wfile.write(body)
+                try:
+                    stream = item.path.open("rb")
+                except FileNotFoundError:
+                    self._send(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Introuvable")
+                    return
+                with stream:
+                    size = os.fstat(stream.fileno()).st_size
+                    content_type = READER_MEDIA_TYPES[item.path.suffix.lower()]
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", content_type)
+                    self.send_header("Content-Length", str(size))
+                    self.send_header("Content-Disposition", f'attachment; filename="{item.path.name}"')
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Referrer-Policy", "no-referrer")
+                    self.end_headers()
+                    try:
+                        shutil.copyfileobj(stream, self.wfile, length=64 * 1024)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
                 return
             self._send(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", b"Introuvable")
 
