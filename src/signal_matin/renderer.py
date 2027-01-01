@@ -195,7 +195,7 @@ def task_list(title: str, items: list[TaskItem], limit: int = 6) -> str:
 def _source_line(item: NewsItem) -> str:
     source = item.source
     published = source.published_at.astimezone().strftime("%H:%M") if source.published_at else ""
-    bits = [item.category.upper(), source.name]
+    bits = [(item.selection_reason or item.category).upper(), source.name]
     if published:
         bits.append(published)
     return " / ".join(_e(bit) for bit in bits if bit)

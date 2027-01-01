@@ -269,6 +269,9 @@ Dans `nas-config/config.yaml`, `reader.mode: standard` fixe le format et
 `reader.retention_days: 7` supprime les éditions générées antérieures aux sept
 derniers jours calendaires, aujourd'hui inclus. Les paramètres
 `news.max_age_hours` et `tech.max_age_hours` règlent l'âge des articles à la collecte.
+`curation.enabled: true` sélectionne localement jusqu'à six sujets IA et tech
+datés des dernières 24 heures. Le tri utilise les titres et résumés des flux,
+limite les répétitions et retient jusqu'à deux sujets par média.
 
 ## Lire sur une liseuse sans imprimer
 

@@ -71,7 +71,7 @@ def _news_article(item: NewsItem, *, lead: bool = False) -> str:
     <div class="story-page">
       <article class="{klass}">
         <header class="story-head">
-          <p class="eyebrow">{_e(item.category)}</p>
+          <p class="eyebrow">{_e(item.selection_reason or item.category)}</p>
           <h2>{_e(item.title)}</h2>
           <p class="meta">{_source(item)}</p>
         </header>

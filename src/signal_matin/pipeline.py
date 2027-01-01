@@ -10,6 +10,7 @@ from .connectors import (
     collect_weather,
 )
 from .daily_learning import construire_apprentissage_du_jour
+from .curation import select_stories
 from .models import (
     DataSourceStatus, DataState, DigestItem, EditionMeta, Extras, Importance,
     LearningPage, MorningEdition, NewsBundle, NewsItem, PersonalBlock, QuoteBlock,
@@ -63,6 +64,7 @@ def build_live(
 ) -> MorningEdition:
     now = now or dt.datetime.now().astimezone()
     statuses: list[DataSourceStatus] = []
+    curate = bool(setting(config, "curation.enabled", False))
 
     if _enabled(config, "weather"):
         weather, status = collect_weather(setting(config, "weather", {}) or {})
@@ -94,7 +96,7 @@ def build_live(
     if _enabled(config, "news") and _enabled(config, "rss"):
         news_items, news_status = collect_rss(
             setting(config, "news.feeds", []) or [], now,
-            limit=int(setting(config, "news.limit", 12) or 12),
+            limit=60 if curate else int(setting(config, "news.limit", 12) or 12),
             max_age_hours=int(setting(config, "news.max_age_hours", 72) or 72),
             status_name="Actualites",
         )
@@ -105,13 +107,17 @@ def build_live(
     if _enabled(config, "tech") and _enabled(config, "rss"):
         tech_news, tech_status = collect_rss(
             setting(config, "tech.feeds", []) or [], now,
-            limit=int(setting(config, "tech.limit", 6) or 6),
+            limit=40 if curate else int(setting(config, "tech.limit", 6) or 6),
             max_age_hours=int(setting(config, "tech.max_age_hours", 96) or 96),
             status_name="Technologie & IA",
         )
     else:
         tech_news, tech_status = [], _disabled("Technologie & IA")
     statuses.append(tech_status)
+
+    if curate:
+        selected = select_stories(news_items + tech_news, now)
+        news_items, tech_news = selected[:4], selected[4:]
 
     tech_digest = [DigestItem(
         title=item.title, summary=item.summary, source=item.source,

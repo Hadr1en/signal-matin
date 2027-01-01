@@ -1,6 +1,9 @@
 # Copie vers config.yaml. Le mode démo garantit un premier rendu immédiat.
 demo: true
 
+curation:
+  enabled: false # Sélection locale de six sujets IA et tech maximum sur les dernières 24 h.
+
 reader:
   mode: auto
   retention_days: 0 # 0 conserve toutes les éditions ; 7 conserve aujourd'hui et les six jours précédents.
