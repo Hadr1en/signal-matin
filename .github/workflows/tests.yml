@@ -43,12 +43,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      COMPOSE_FILE: compose.release.yaml
       SIGNAL_MATIN_FORMAT: epub-a4
       SIGNAL_MATIN_PDF_LOW_MEMORY: "1"
     steps:
       - uses: actions/checkout@v7
       - name: Build and start Signal Matin
-        run: docker compose up -d --build --wait --wait-timeout 120
+        run: |
+          docker compose -f compose.yaml config --quiet
+          docker build --build-arg SIGNAL_MATIN_FORMAT=epub-a4 -t signal-matin:release .
+          docker compose up -d --wait --wait-timeout 120
       - name: Download EPUB and A4 PDF via OPDS
         run: |
           python3 - <<'PY'

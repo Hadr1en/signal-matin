@@ -1,0 +1,32 @@
+services:
+  signal-matin:
+    image: signal-matin:release
+    pull_policy: never
+    init: true
+    restart: unless-stopped
+    environment:
+      TZ: "${TZ:-Europe/Paris}"
+      SIGNAL_MATIN_PDF_LOW_MEMORY: "${SIGNAL_MATIN_PDF_LOW_MEMORY:-1}"
+    command:
+      - serve
+      - --host
+      - 0.0.0.0
+      - --config
+      - /config/config.yaml
+      - --format
+      - "${SIGNAL_MATIN_FORMAT:-epub-a4}"
+      - --refresh-at
+      - "${SIGNAL_MATIN_REFRESH_AT:-08:00}"
+    ports:
+      - "${SIGNAL_MATIN_PORT:-8844}:8844"
+    volumes:
+      - editions:/app/output
+      - ./nas-config:/config:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8844/health', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  editions:

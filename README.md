@@ -229,6 +229,20 @@ output/ereader/2026-09-26-signal-matin-eink.pdf
 
 ## Héberger Signal Matin sur un NAS
 
+Pour un NAS Linux x86-64, la page **Releases** du dépôt fournit une image
+préconstruite avec EPUB et PDF A4. Télécharge `signal-matin-linux-amd64.tar.gz`
+et `compose.yaml` depuis la même release, puis exécute dans leur dossier :
+
+```sh
+docker load -i signal-matin-linux-amd64.tar.gz
+docker compose up -d
+```
+
+Le NAS lit la configuration depuis `nas-config/` et stocke les éditions et le
+jeton dans le volume Docker. L'image préconstruite contient uniquement le code et
+ses dépendances. Les instructions ci-dessous couvrent aussi la construction
+depuis les sources.
+
 Avec Docker Compose, Signal Matin génère l'EPUB chaque matin et publie les
 éditions dans un [catalogue OPDS 1.2](https://specs.opds.io/opds-1.2) privé.
 
