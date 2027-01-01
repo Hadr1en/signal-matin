@@ -152,10 +152,24 @@ def test_refresh_time_validation():
 
 
 def test_retention_keeps_seven_calendar_days_and_unrelated_files(tmp_path):
-    expired = ["2026-09-22-signal-matin.epub", "2026-09-22-signal-matin-eink.pdf"]
+    expired = ["2026-09-22-signal-matin.epub", "2026-09-22-signal-matin-eink.pdf",
+               "2026-09-22-signal-matin-a4.pdf"]
     kept = ["2026-09-23-signal-matin.epub", "2026-09-29-signal-matin.epub",
             "2026-09-22-other.epub", ".access-token"]
     for name in expired + kept:
         (tmp_path / name).touch()
-    prune_editions(tmp_path, dt.date(2026, 9, 29), 7, (".epub", "-eink.pdf"))
+    prune_editions(tmp_path, dt.date(2026, 9, 29), 7, (".epub", "-eink.pdf", "-a4.pdf"))
     assert sorted(path.name for path in tmp_path.iterdir()) == sorted(kept)
+
+
+def test_daily_publisher_backfills_missing_a4_before_refresh_time(tmp_path):
+    day = dt.date(2027, 1, 1)
+    (tmp_path / f"{day}-signal-matin.epub").touch()
+    pdf = tmp_path / f"{day}-signal-matin-a4.pdf"
+    publisher = DailyPublisher(
+        ReaderLibrary(tmp_path), lambda date: pdf.touch(), dt.time(8, 0),
+        required_suffixes=(".epub", "-a4.pdf"),
+    )
+    assert publisher.tick(dt.datetime.combine(day, dt.time(7, 0)))
+    assert pdf.is_file()
+    assert not publisher.tick(dt.datetime.combine(day, dt.time(7, 1)))

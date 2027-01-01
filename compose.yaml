@@ -1,6 +1,9 @@
 services:
   signal-matin:
-    build: .
+    build:
+      context: .
+      args:
+        SIGNAL_MATIN_FORMAT: "${SIGNAL_MATIN_FORMAT:-epub}"
     init: true
     restart: unless-stopped
     environment:
@@ -11,6 +14,8 @@ services:
       - 0.0.0.0
       - --config
       - /config/config.yaml
+      - --format
+      - "${SIGNAL_MATIN_FORMAT:-epub}"
       - --refresh-at
       - "${SIGNAL_MATIN_REFRESH_AT:-08:00}"
     ports:

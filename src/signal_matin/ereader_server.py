@@ -367,6 +367,7 @@ class DailyPublisher:
         *,
         poll_seconds: float = 30.0,
         maintain: Callable[[dt.date], None] | None = None,
+        required_suffixes: tuple[str, ...] = (".epub",),
     ):
         self.library = library
         self.generate = generate
@@ -376,11 +377,13 @@ class DailyPublisher:
         self.last_error: str = ""
         self._initial_publication = True
         self.maintain = maintain
+        self.required_suffixes = required_suffixes
         self._maintained_date: dt.date | None = None
         self._stop = threading.Event()
 
     def _has_today(self, today: dt.date) -> bool:
-        return any(item.date == today and item.path.suffix.lower() == ".epub" for item in self.library.files())
+        names = [item.path.name.lower() for item in self.library.files() if item.date == today]
+        return all(any(name.endswith(suffix) for name in names) for suffix in self.required_suffixes)
 
     def tick(self, now: dt.datetime | None = None) -> bool:
         now = now or dt.datetime.now().astimezone()

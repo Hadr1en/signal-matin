@@ -13,6 +13,13 @@ RUN apt-get update \
     && chown signal-matin:signal-matin /app/output \
     && ln -s /config/.env /app/.env
 
+ARG SIGNAL_MATIN_FORMAT=epub
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN if [ "$SIGNAL_MATIN_FORMAT" != "epub" ]; then \
+      python -m playwright install --with-deps chromium \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 COPY main.py .
 COPY src/ src/
 

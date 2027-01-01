@@ -133,7 +133,10 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="127.0.0.1", help="0.0.0.0 pour autoriser le Wi-Fi local")
     serve.add_argument("--port", type=int, default=8844)
     serve.add_argument("--refresh-at", default="08:00", help="mise à jour quotidienne HH:MM")
-    serve.add_argument("--format", choices=("epub", "both"), default="epub")
+    serve.add_argument(
+        "--format", choices=("epub", "both", "epub-a4"), default="epub",
+        help="EPUB seul, EPUB avec PDF e-ink (both), ou EPUB avec PDF A4 (epub-a4)",
+    )
     serve.add_argument("--screen", choices=tuple(SCREEN_PROFILES), default="medium")
     serve.add_argument("--output-dir", default="output/ereader")
     serve.add_argument(
@@ -210,27 +213,34 @@ def main(argv: list[str] | None = None) -> int:
                     mode=args.mode,
                 )
                 edition = _edition(publication_args, config)
-            epub_path = output_dir / f"{date.isoformat()}-signal-matin.epub"
+            stem = f"{date.isoformat()}-signal-matin"
+            epub_path = output_dir / f"{stem}.epub"
             with TemporaryDirectory(dir=output_dir) as staging:
                 staged_epub = Path(staging) / epub_path.name
                 generer_epub(edition, staged_epub)
                 if args.format == "both":
-                    pdf_path = output_dir / f"{date.isoformat()}-signal-matin-eink.pdf"
+                    pdf_path = output_dir / f"{stem}-eink.pdf"
                     staged_pdf = Path(staging) / pdf_path.name
                     generer_pdf_liseuse(edition, staged_pdf, profile=args.screen)
                     staged_pdf.replace(pdf_path)
                 _, _, data_path = _paths(date)
                 ecrire_edition(edition, data_path)
                 staged_epub.replace(epub_path)
+                if args.format == "epub-a4":
+                    pdf_path = output_dir / f"{stem}-a4.pdf"
+                    staged_pdf = Path(staging) / pdf_path.name
+                    generer_pdf(edition, staged_pdf)
+                    staged_pdf.replace(pdf_path)
             print(f"Édition liseuse actualisée : {epub_path}", flush=True)
 
         def prune(today: dt.date) -> None:
-            prune_editions(output_dir, today, retention_days, (".epub", "-eink.pdf"))
+            prune_editions(output_dir, today, retention_days, (".epub", "-eink.pdf", "-a4.pdf"))
             _, _, data_path = _paths(today)
             prune_editions(data_path.parent, today, retention_days, (".json",))
 
         publisher = DailyPublisher(
             library, publish, refresh_at, maintain=prune if retention_days else None,
+            required_suffixes=(".epub", "-a4.pdf") if args.format == "epub-a4" else (".epub",),
         )
         publisher.start()
         print("Signal Matin est disponible sur le réseau local :", flush=True)
